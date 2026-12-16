@@ -4,6 +4,12 @@
 
 双击电源键弹出的交通卡卡片，卡面来自小米 CDN。本模块在运行时拦截卡面的加载链路，把自选图片（960×606 PNG）直接喂给 Glide，从而在不改动 APK、不替换磁盘缓存的前提下换掉卡面；自带一个 Compose + Miuix 管理界面，可以选图、相册式裁切、多卡面管理和一键恢复默认。
 
+## 下载
+
+- 最新预构建 APK：仓库内 [`prebuilt/TsmCardHook-2.5.apk`](prebuilt/TsmCardHook-2.5.apk)（release 构建，已签名，可直接安装）
+- 也可以在 [Releases](../../releases) 页面下载对应版本
+- 当前版本：**2.5**（versionCode 16），体积约 25 MB（Compose 依赖未压缩）
+
 ## 功能
 
 | 功能 | 说明 |
@@ -79,7 +85,14 @@ CardStackAdapter.getView() → SlideView.g(CardInfo)
 ```bash
 # 本地 SDK 路径写在 local.properties（sdk.dir=...）或用 ANDROID_HOME 指定
 ANDROID_HOME=/path/to/android-sdk gradle :app:assembleDebug
+ANDROID_HOME=/path/to/android-sdk gradle :app:assembleRelease
 ```
+
+`gradle.properties` 里固定了两项：
+
+- `android.enableResourceOptimizations=false`：AGP 9 的 `optimizeReleaseResources` 在此环境下产出为空，会让 release APK 丢掉 `AndroidManifest.xml` 与 `res/`（表现为 `apksigner` 报 `Missing AndroidManifest.xml`），关掉后正常；
+- `android.suppressUnsupportedCompileSdk=37.2`：compiledSdk 高于 AGP 声明支持的版本。
+- `app/build.gradle.kts` 里 `lint { checkReleaseBuilds = false }`，避免 release 构建时额外下载 lint 依赖。
 
 踩坑记录：
 
@@ -100,6 +113,7 @@ app/src/main/res/
   values/colors.xml                     # 图标背景 #4A4A4A
   drawable/ic_module_status_check.xml   # 首页状态卡矢量图
 libs/api-82.jar          # Xposed API
+prebuilt/                # 预构建 release APK
 ```
 
 ## 卡面规格
