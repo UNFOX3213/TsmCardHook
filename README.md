@@ -6,9 +6,9 @@
 
 ## 下载
 
-- 最新预构建 APK：仓库内 [`prebuilt/TsmCardHook-2.5.apk`](prebuilt/TsmCardHook-2.5.apk)（release 构建，已签名，可直接安装）
+- 最新预构建 APK：仓库内 [`prebuilt/TsmCardHook-2.7.apk`](prebuilt/TsmCardHook-2.7.apk)（release 构建，已签名，可直接安装）
 - 也可以在 [Releases](../../releases) 页面下载对应版本
-- 当前版本：**2.5**（versionCode 16），体积约 25 MB（Compose 依赖未压缩）
+- 当前版本：**2.7**（versionCode 18），体积约 25 MB（Compose 依赖未压缩）
 
 ## 功能
 
@@ -131,6 +131,8 @@ prebuilt/                # 预构建 release APK
 
 ## 更新日志
 
+- **2.7** 未启用时状态卡改为红底红叉（样式对齐 GhostLock）；状态卡图标新增矢量叉
+- **2.6** 状态卡改为读取 LSPosed 真实配置（`modules_config.db` 的 `enabled` / `scope`），不再写死「已激活」
 - **2.5** 应用图标改为灰底（`#4A4A4A`）+ 白色卡片
 - **2.4** 新增自适应应用图标
 - **2.3** 修复「应用卡面 / 恢复默认」失效：`su` 改用 `-M`（全局挂载命名空间），并清理调试日志

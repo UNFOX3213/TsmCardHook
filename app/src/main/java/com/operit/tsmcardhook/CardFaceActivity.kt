@@ -110,7 +110,9 @@ class CardFaceActivity : ComponentActivity() {
 
     private val statusLine = mutableStateOf("读取中…")
     private val cardStateText = mutableStateOf("官方卡面")
-    private val heroSummary = mutableStateOf("模块服务已连接")
+    private val heroTitle = mutableStateOf("读取中…")
+    private val heroSummary = mutableStateOf("正在读取 LSPosed 状态")
+    private val heroActive = mutableStateOf(true)
     private val cards = mutableStateOf<List<File>>(emptyList())
     private val selectedFile = mutableStateOf<File?>(null)
     private val previewBitmap = mutableStateOf<ImageBitmap?>(null)
@@ -289,7 +291,9 @@ class CardFaceActivity : ComponentActivity() {
                 Row(modifier = Modifier.fillMaxWidth().height(152.dp)) {
                     Card(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        colors = CardDefaults.defaultColors(color = Color(0xFFDFFAE4)),
+                        colors = CardDefaults.defaultColors(
+                            color = if (heroActive.value) Color(0xFFDFFAE4) else Color(0xFFFFE6E6)
+                        ),
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             Box(
@@ -297,24 +301,27 @@ class CardFaceActivity : ComponentActivity() {
                                 contentAlignment = Alignment.BottomEnd,
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_module_status_check),
+                                    painter = painterResource(
+                                        if (heroActive.value) R.drawable.ic_module_status_check
+                                        else R.drawable.ic_module_status_cross
+                                    ),
                                     contentDescription = null,
                                     modifier = Modifier.size(110.dp),
-                                    tint = Color(0xFF36D167).copy(alpha = 0.78f),
+                                    tint = (if (heroActive.value) Color(0xFF36D167) else Color(0xFFF72727)).copy(alpha = 0.78f),
                                 )
                             }
                             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                                 Text(
-                                    "模块已激活",
+                                    heroTitle.value,
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF101010),
+                                    color = if (heroActive.value) Color(0xFF101010) else Color(0xFF7A1414),
                                 )
                                 Text(
                                     heroSummary.value,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFF2F3A32).copy(alpha = 0.78f),
+                                    color = (if (heroActive.value) Color(0xFF2F3A32) else Color(0xFF8C3A3A)).copy(alpha = 0.78f),
                                     modifier = Modifier.padding(top = 2.dp),
                                 )
                             }
@@ -793,21 +800,93 @@ class CardFaceActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * 读取 LSPosed 的真实配置：把 /data/adb/lspd/config/modules_config.db 拷到 app 私有目录，
+     * 用 SQLiteDatabase 查询 modules_state.enabled 与 scope 里是否勾选了小米智能卡。
+     * 返回 (enabled, scopeCount)，失败返回 null。
+     */
+    private fun queryLsposedState(): Pair<Boolean, Int>? {
+        return runCatching {
+            val dir = File(cacheDir, "lspdstate")
+            val uid = android.os.Process.myUid()
+            val dump = su(
+                "rm -rf ${dir.absolutePath}; mkdir -p ${dir.absolutePath}; " +
+                    "cp /data/adb/lspd/config/modules_config.db ${dir.absolutePath}/ 2>/dev/null; " +
+                    "cp /data/adb/lspd/config/modules_config.db-wal ${dir.absolutePath}/ 2>/dev/null; " +
+                    "cp /data/adb/lspd/config/modules_config.db-shm ${dir.absolutePath}/ 2>/dev/null; " +
+                    "chown -R $uid:$uid ${dir.absolutePath}; ls ${dir.absolutePath}"
+            )
+            if (!dump.contains("modules_config.db")) return null
+            val dbFile = File(dir, "modules_config.db")
+            if (!dbFile.exists()) return null
+            val userId = (android.os.Process.myUid() / 100000).toString()
+            val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                dbFile.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+            )
+            try {
+                var enabled = false
+                db.rawQuery(
+                    "select enabled from modules_state where module_pkg_name=? and user_id=?",
+                    arrayOf(packageName, userId)
+                ).use { c ->
+                    if (c.moveToFirst()) enabled = c.getInt(0) != 0
+                }
+                var scopeCount = 0
+                db.rawQuery(
+                    "select count(*) from scope where module_pkg_name=? and app_pkg_name=? and user_id=?",
+                    arrayOf(packageName, APP, userId)
+                ).use { c ->
+                    if (c.moveToFirst()) scopeCount = c.getInt(0)
+                }
+                enabled to scopeCount
+            } finally {
+                db.close()
+                dir.deleteRecursively()
+            }
+        }.getOrNull()
+    }
+
     private fun refreshStatus() {
         scope.launch {
             val out = withContext(Dispatchers.IO) {
-                su("if [ -f $TARGET ]; then stat -c %s $TARGET; else echo -1; fi")
+                val lsp = queryLsposedState()
+                val sizeOut = su("if [ -f $TARGET ]; then stat -c %s $TARGET; else echo -1; fi")
+                lsp to sizeOut
             }
-            val last = out.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: ""
+            val lsp = out.first
+            when {
+                lsp == null -> {
+                    heroActive.value = false
+                    heroTitle.value = "无法读取状态"
+                    heroSummary.value = "请检查 root 授权"
+                }
+
+                !lsp.first -> {
+                    heroActive.value = false
+                    heroTitle.value = "模块未启用"
+                    heroSummary.value = "LSPosed 中「启用模块」未打开"
+                }
+
+                lsp.second == 0 -> {
+                    heroActive.value = false
+                    heroTitle.value = "未勾选作用域"
+                    heroSummary.value = "LSPosed 中勾选「小米智能卡」"
+                }
+
+                else -> {
+                    heroActive.value = true
+                    heroTitle.value = "模块已激活"
+                    heroSummary.value = "LSPosed 已启用 · 作用域已勾选"
+                }
+            }
+            val last = out.second.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: ""
             val size = last.toLongOrNull()
             if (size != null && size > 0) {
                 statusLine.value = "修改卡面（$size 字节）"
                 cardStateText.value = "修改卡面"
-                heroSummary.value = "卡面已自定义"
             } else {
                 statusLine.value = "官方卡面"
                 cardStateText.value = "官方卡面"
-                heroSummary.value = "模块服务已连接"
             }
         }
     }
